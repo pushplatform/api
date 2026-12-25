@@ -1,11 +1,11 @@
 openapi: 3.0.3
 info:
   title: PushPilot Public REST API
-  version: 1.0.0
+  version: 1.1.0
   description: "Публичный контракт интеграции по фактически зарегистрированным маршрутам. sent
     означает принятие провайдером, а не доставку на устройство. Admin/Owner, формы сайта и session
     API Console исключены. Адрес сервера намеренно относительный: используйте base URL своего
-    инстанса. Сверка 2026-10-12; детали и ограничения в README и docs/contract.md."
+    инстанса. Подробности и ограничения в README и docs/contract.md."
 servers:
   - url: /
     description: Относительный URL. Замените origin на предоставленный адрес вашего инстанса; production
@@ -15,8 +15,105 @@ tags:
   - name: Сообщения
   - name: Web Browser
 security:
+  - ApplicationKey: []
   - ServerApiKey: []
 paths:
+  /notifications:
+    post:
+      operationId: createNotification
+      summary: Отправить уведомление приложения
+      tags: [Сообщения]
+      x-required-scopes: [messages:send]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [app_id]
+              description: Выберите один способ указать аудиторию. Для обычного уведомления передайте текст в contents.
+              properties:
+                app_id: {type: string, format: uuid}
+                include_player_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 10000
+                  items: {type: string}
+                include_aliases:
+                  type: object
+                  properties:
+                    external_id:
+                      type: array
+                      items: {type: string}
+                external_user_ids:
+                  type: array
+                  items: {type: string}
+                included_segments:
+                  type: array
+                  maxItems: 1
+                  items: {type: string, enum: [All]}
+                filters:
+                  type: array
+                  maxItems: 100
+                  items: {type: object, additionalProperties: {type: string}}
+                headings: {type: object, additionalProperties: {type: string}}
+                contents: {type: object, additionalProperties: {type: string}}
+                data: {type: object, additionalProperties: true}
+            example:
+              app_id: '11111111-1111-4111-8111-111111111111'
+              include_player_ids: ['22222222-2222-4222-8222-222222222222']
+              contents: {en: Проверка уведомлений}
+      responses:
+        "202":
+          description: Сообщение поставлено в очередь. Поля id и message_id совпадают.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/AcceptedMessage"
+                  - type: object
+                    properties:
+                      id: {type: string, format: uuid}
+        "400": {description: Некорректный запрос или выбор аудитории}
+        "401": {description: Недействительный ключ}
+        "403": {description: Нет доступа к отправке}
+        "404": {description: Приложение не найдено}
+  /notifications/{id}:
+    get:
+      operationId: getNotification
+      summary: Проверить доставку уведомления
+      tags: [Сообщения]
+      x-required-scopes: [messages:read]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: app_id
+          in: query
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Статистика отправки, получения и открытия уведомления
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string, format: uuid}
+                  app_id: {type: string, format: uuid}
+                  successful: {type: integer}
+                  received: {type: integer, nullable: true}
+                  converted: {type: integer}
+                  influenced: {type: integer}
+                  remaining: {type: integer}
+                  failed: {type: integer}
+                  errored: {type: integer}
+                  platform_delivery_stats: {type: object, additionalProperties: true}
+        "401": {description: Недействительный ключ}
+        "403": {description: Нет доступа к статистике}
+        "404": {description: Приложение или уведомление не найдено}
   /v1/installations:
     post:
       operationId: registerInstallation
@@ -146,7 +243,7 @@ paths:
         "500":
           $ref: "#/components/responses/500"
       description: Дубликат токена в application/environment/provider активирует прежнюю подписку; при
-        другой установке переносит её. Никаких полных токенов в ответе.
+        другой установке переносит ее. Никаких полных токенов в ответе.
       x-required-scopes:
         - devices:write
       parameters:
@@ -252,7 +349,7 @@ paths:
         - Сообщения
       responses:
         "202":
-          description: Запрос принят в очередь, отправка провайдеру ещё не подтверждена. Повтор idempotency
+          description: Запрос принят в очередь, отправка провайдеру еще не подтверждена. Повтор idempotency
             тоже возвращает pending.
           content:
             application/json:
@@ -271,7 +368,7 @@ paths:
       description: "Тело до 65536 байт. Все получатели принадлежат приложению и одному окружению, подписки
         активны. apns/ios: alert, background, voip (подписка apns_voip); fcm/android: alert,
         background, data; web_push/web: alert, background. Окружение определяется по подпискам,
-        environment_id не передаётся. TTL ограничивается приоритетом: 600/7200/86400/604800 секунд.
+        environment_id не передается. TTL ограничивается приоритетом: 600/7200/86400/604800 секунд.
         idempotency_key в JSON, максимум 255 символов, 24 часа на организацию; сравнения тела нет,
         конфликт 409 не предусмотрен."
       x-required-scopes:
@@ -501,7 +598,7 @@ paths:
         "500":
           $ref: "#/components/responses/500"
       description: Передавайте реальные endpoint/keys из браузерного PushSubscription. Перенос подписки
-        другой установки запрещён.
+        другой установки запрещен.
       parameters:
         - $ref: "#/components/parameters/browser_key"
         - $ref: "#/components/parameters/Origin"
@@ -638,7 +735,7 @@ paths:
           $ref: "#/components/responses/429"
         "500":
           $ref: "#/components/responses/500"
-      description: Старый credential сразу недействителен; новый действует 7 дней. Для запроса нужен ещё
+      description: Старый credential сразу недействителен; новый действует 7 дней. Для запроса нужен еще
         действующий credential.
       parameters:
         - $ref: "#/components/parameters/browser_key"
@@ -770,13 +867,18 @@ paths:
           $ref: "#/components/responses/404"
         "500":
           $ref: "#/components/responses/500"
-      description: Только server API key. Не удаляет установку, её подписки или привязку пользователя.
+      description: Только server API key. Не удаляет установку, ее подписки или привязку пользователя.
       x-required-scopes:
         - devices:write
       parameters:
         - $ref: "#/components/parameters/id"
 components:
   securitySchemes:
+    ApplicationKey:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: 'Введите Key и через пробел секрет из раздела «Ключ приложения». Только для сервера.'
     ServerApiKey:
       type: http
       scheme: bearer
@@ -827,7 +929,7 @@ components:
       required: true
       schema:
         type: string
-      description: Точное совпадение с разрешённым Origin приложения, включая схему и порт. HTTPS; HTTP
+      description: Точное совпадение с разрешенным Origin приложения, включая схему и порт. HTTPS; HTTP
         localhost допустим для development.
     application_id:
       name: application_id
@@ -900,7 +1002,7 @@ components:
           schema:
             type: string
     "403":
-      description: Недостаточно прав, другое окружение, запрещённый Origin или недоступная организация.
+      description: Недостаточно прав, другое окружение, запрещенный Origin или недоступная организация.
       content:
         application/json:
           schema:
@@ -1311,7 +1413,7 @@ components:
       description: "Тело до 65536 байт. Все получатели принадлежат приложению и одному окружению, подписки
         активны. apns/ios: alert, background, voip (подписка apns_voip); fcm/android: alert,
         background, data; web_push/web: alert, background. Окружение определяется по подпискам,
-        environment_id не передаётся. TTL ограничивается приоритетом: 600/7200/86400/604800 секунд.
+        environment_id не передается. TTL ограничивается приоритетом: 600/7200/86400/604800 секунд.
         idempotency_key в JSON, максимум 255 символов, 24 часа на организацию; сравнения тела нет,
         конфликт 409 не предусмотрен."
       example:
